@@ -1,0 +1,128 @@
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#
+#| message: false
+library(tidyverse)
+library(DBI)
+library(duckdb)
+library(dbplyr)
+#
+#
+#
+database <- dbConnect(duckdb(), "data/seda_2025.duckdb", read_only = TRUE)
+dbplyr_dist <- tbl(database, "district_scores")
+#
+#
+#
+score_2015 <- dbplyr_dist |>
+    filter(year == 2015, !is.na(rla_score)) |>
+    select(district_id, district_name, state, rla_2015 = rla_score)
+score_2023 <- dbplyr_dist |>
+    filter(year == 2023, !is.na(rla_score)) |>
+    select(district_id, rla_2023 = rla_score)
+score_change <- score_2015 |>
+    inner_join(score_2023, by = "district_id") |>
+    mutate(rla_change = rla_2023 - rla_2015) |>
+    select(district_id, district_name, state, rla_change) |>
+    collect()
+score_change
+state_2015 <- tbl(database, "state_scores") |>
+    filter(year == 2015, !is.na(rla_score)) |>
+    select(stateabb, state_name, rla_2015 = rla_score)
+state_2023 <- tbl(database, "state_scores") |>
+    filter(year == 2023, !is.na(rla_score)) |>
+    select(stateabb, rla_2023 = rla_score)
+state_change <- state_2015 |>
+    inner_join(state_2023, by = "stateabb") |>
+    mutate(rla_change = rla_2023 - rla_2015) |>
+    select(stateabb, state_name, rla_change) |>
+    arrange(rla_change) |>
+    collect()
+state_change
+#
+#
+#
+score_change |>
+    mutate(change_direction = case_when(
+        rla_change > 0 ~ "Positive",
+        rla_change < 0 ~ "Negative",
+        TRUE ~ "No change"
+    )) |>
+    ggplot(aes(x = rla_change, fill = change_direction)) +
+    geom_histogram(bins = 30, color = "white") +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "firebrick") +
+    labs(
+        title = "Distribution of District Reading-Score Changes",
+        subtitle = paste(nrow(score_change), "districts with data in both 2015 and 2023"),
+        x = "Reading-score change (2023 - 2015)",
+        y = "Number of districts",
+        fill = "Change direction",
+        caption = "Source: Stanford Education Data Archive 2025"
+    )
+#
+#
+#
+district_scores_2023 <- dbplyr_dist |>
+    filter(year == 2023, !is.na(rla_score)) |>
+    collect()
+
+ggplot(district_scores_2023, aes(x = rla_score)) +
+    geom_histogram(bins = 30, color = "white", fill = "steelblue") +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "firebrick") +
+    labs(
+        title = "Distribution of District Reading Scores in 2023",
+        subtitle = paste(nrow(district_scores_2023), "districts with non-missing scores"),
+        x = "Reading score",
+        y = "Number of districts",
+        caption = "Source: Stanford Education Data Archive 2025"
+    )
+#
+#
+#
+state_score_changes <- state_2015 |>
+    inner_join(state_2023, by = "stateabb") |>
+    mutate(
+        rla_change = rla_2023 - rla_2015,
+        change_direction = if_else(rla_change > 0, "Improvement", "Decline")
+    ) |>
+    collect() |>
+    arrange(rla_2023) |>
+    mutate(state_name = factor(state_name, levels = state_name))
+
+ggplot(state_score_changes, aes(y = state_name)) +
+    geom_segment(
+        aes(x = rla_2015, xend = rla_2023, color = change_direction),
+        arrow = arrow(length = unit(0.12, "inches")),
+        linewidth = 0.8
+    ) +
+    geom_point(aes(x = rla_2015), color = "gray50", size = 2) +
+    labs(
+        title = "State Reading-Score Changes from 2015 to 2023",
+        subtitle = "States are ordered by their 2023 reading score",
+        x = "Reading score",
+        y = NULL,
+        color = "Direction of change",
+        caption = "Source: Stanford Education Data Archive 2025"
+    )
+#
+#
+#
+atus_database <- dbConnect(duckdb(), "data/atus.duckdb", read_only = TRUE)
+dbplyr_act <- tbl(atus_database, "activities")
+dbplyr_resp <- tbl(atus_database, "respondents")
+dbplyr_codes <- tbl(atus_database, "activity_codes")
+print(dbplyr_act)
+dbDisconnect(atus_database, shutdown = TRUE)
+#
+#
+#
